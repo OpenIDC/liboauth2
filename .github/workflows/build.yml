@@ -5,8 +5,10 @@ on: [push, pull_request]
 jobs:
 
   build:
-  
-    runs-on: ubuntu-latest
+
+    # pinned: ubuntu-latest became 26.04, which has no libpcre3(-dev) and no libxml2
+    # package any more, and the oldest NGINX in the matrix needs PCRE1
+    runs-on: ubuntu-24.04
     name: NGINX v${{ matrix.nginx_version }}
 
     strategy:
@@ -61,7 +63,8 @@ jobs:
 
   valgrind:
 
-    runs-on: ubuntu-latest
+    # pinned for the same reason as the build job
+    runs-on: ubuntu-24.04
     name: Valgrind
 
     env:
