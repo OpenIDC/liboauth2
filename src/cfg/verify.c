@@ -76,6 +76,7 @@ oauth2_cfg_token_verify_t *oauth2_cfg_token_verify_init(oauth2_log_t *log)
 	verify->expiry_s = OAUTH2_CFG_UINT_UNSET;
 	verify->mtls.env_var_name = NULL;
 	verify->mtls.policy = OAUTH2_CFG_UINT_UNSET;
+	verify->fingerprint = NULL;
 	verify->next = NULL;
 	return verify;
 }
@@ -88,6 +89,8 @@ void oauth2_cfg_token_verify_free(oauth2_log_t *log,
 		verify = verify->next;
 		if (ptr->mtls.env_var_name != NULL)
 			oauth2_mem_free(ptr->mtls.env_var_name);
+		if (ptr->fingerprint != NULL)
+			oauth2_mem_free(ptr->fingerprint);
 		if (ptr->ctx)
 			oauth2_cfg_ctx_free(log, ptr->ctx);
 		oauth2_mem_free(ptr);
@@ -117,6 +120,7 @@ oauth2_cfg_token_verify_clone(oauth2_log_t *log,
 	dst->dpop.iat_validate = src->dpop.iat_validate;
 	dst->mtls.env_var_name = oauth2_strdup(src->mtls.env_var_name);
 	dst->mtls.policy = src->mtls.policy;
+	dst->fingerprint = oauth2_strdup(src->fingerprint);
 	dst->ctx = oauth2_cfg_ctx_clone(log, src->ctx);
 	dst->next = oauth2_cfg_token_verify_clone(NULL, src->next);
 
@@ -253,6 +257,37 @@ _oauth2_cfg_token_verify_options_mtls_set(oauth2_log_t *log,
 
 #define OAUTH2_CFG_VERIFY_RESULT_CACHE_DEFAULT 300
 
+/*
+ * A verifier is what it was configured with: its type, value and options
+ * decide which tokens it accepts. The digest of those three identifies it,
+ * and oauth2_token_verify() binds the results it caches to it. Each part is
+ * preceded by its length so that no two different (type, value, options)
+ * triples serialize to the same string.
+ */
+static char *_oauth2_cfg_token_verify_fingerprint(oauth2_log_t *log,
+						  const char *type,
+						  const char *value,
+						  const char *options)
+{
+	const char *parts[] = {type, value, options};
+	char *src = NULL, *fingerprint = NULL;
+	size_t i = 0;
+
+	for (i = 0; i < sizeof(parts) / sizeof(parts[0]); i++) {
+		src = oauth2_intadd(src, NULL, NULL,
+				    parts[i] ? (int)strlen(parts[i]) : -1);
+		src = oauth2_stradd(src, ":", parts[i], NULL);
+	}
+
+	if (src != NULL) {
+		oauth2_jose_hash2s(log, OAUTH2_JOSE_OPENSSL_ALG_SHA256, src,
+				   &fingerprint);
+		oauth2_mem_free(src);
+	}
+
+	return fingerprint;
+}
+
 char *oauth2_cfg_token_verify_add_options(oauth2_log_t *log,
 					  oauth2_cfg_token_verify_t **verify,
 					  const char *type, const char *value,
@@ -270,6 +305,9 @@ char *oauth2_cfg_token_verify_add_options(oauth2_log_t *log,
 		goto end;
 
 	v = _oauth2_cfg_token_verify_add(log, verify);
+
+	v->fingerprint =
+	    _oauth2_cfg_token_verify_fingerprint(log, type, value, options);
 
 	v->cache = oauth2_cache_obtain(
 	    log, oauth2_nv_list_get(log, params, "verify.cache"));

@@ -1,3 +1,13 @@
+12/01/2026
+- security: bind a cached token verification result to the verifier that
+  produced it; the result cache was keyed on the token alone and only "exp"
+  was checked again on a hit, so that a token accepted once by one verifier
+  was accepted from the cache by every other verifier sharing that cache (the
+  default), whatever keys, issuer or audience that one was configured with;
+  the cache key now includes a digest of the verifier's type, value and
+  options, so that verifiers only share a result when they are configured
+  identically (GHSA-7x8v-4x57-72gj)
+
 09/11/2026
 - doc: document every remaining public API member: briefs for the constants,
   opaque types and struct fields that still lacked one, @fn blocks for the

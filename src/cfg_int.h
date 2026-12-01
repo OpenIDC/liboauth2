@@ -192,6 +192,10 @@ typedef struct oauth2_cfg_token_verify_t {
 	oauth2_cfg_token_verify_type_t type;
 	oauth2_cfg_dpop_verify_t dpop;
 	oauth2_cfg_mtls_verify_t mtls;
+	// identifies the configuration of this verifier (type, value and
+	// options): cached verification results are bound to it, so that
+	// verifiers sharing a cache never accept each other's results
+	char *fingerprint;
 	struct oauth2_cfg_token_verify_t *next;
 } oauth2_cfg_token_verify_t;
 

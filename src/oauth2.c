@@ -889,6 +889,24 @@ end:
 	return rc;
 }
 
+/*
+ * The key a verification result is cached under: the token, bound to the
+ * verifier that accepted it. Verifiers share a cache unless configured
+ * otherwise ("verify.cache"), and a result is only as good as the verifier
+ * that produced it: keyed on the token alone, a token accepted by one
+ * verifier was accepted from the cache by every other one, whatever keys,
+ * issuer or audience that one was configured with. A verifier without a
+ * fingerprint does not cache at all.
+ */
+static char *
+_oauth2_token_verify_cache_key(const oauth2_cfg_token_verify_t *verify,
+			       const char *token)
+{
+	if (verify->fingerprint == NULL)
+		return NULL;
+	return oauth2_stradd(NULL, verify->fingerprint, ":", token);
+}
+
 bool oauth2_token_verify(oauth2_log_t *log, oauth2_http_request_t *request,
 			 oauth2_cfg_token_verify_t *verify, const char *token,
 			 json_t **json_payload,
@@ -898,6 +916,7 @@ bool oauth2_token_verify(oauth2_log_t *log, oauth2_http_request_t *request,
 	bool rc = false;
 	oauth2_cfg_token_verify_t *ptr = NULL;
 	char *s_payload = NULL;
+	char *key = NULL;
 
 	oauth2_debug(log, "enter");
 
@@ -907,7 +926,12 @@ bool oauth2_token_verify(oauth2_log_t *log, oauth2_http_request_t *request,
 	ptr = verify;
 	while (ptr && ptr->callback) {
 
-		oauth2_cache_get(log, ptr->cache, token, &s_payload);
+		if (key != NULL)
+			oauth2_mem_free(key);
+		key = _oauth2_token_verify_cache_key(ptr, token);
+
+		if (key != NULL)
+			oauth2_cache_get(log, ptr->cache, key, &s_payload);
 		if ((s_payload) &&
 		    (oauth2_json_decode_object(log, s_payload, json_payload))) {
 			// the cache TTL is independent of the token's own
@@ -930,8 +954,9 @@ bool oauth2_token_verify(oauth2_log_t *log, oauth2_http_request_t *request,
 
 		if (ptr->callback(log, ptr, token, json_payload, &s_payload,
 				  status_code)) {
-			oauth2_cache_set(log, ptr->cache, token, s_payload,
-					 ptr->expiry_s);
+			if (key != NULL)
+				oauth2_cache_set(log, ptr->cache, key,
+						 s_payload, ptr->expiry_s);
 			rc = true;
 			break;
 		}
@@ -966,6 +991,8 @@ end:
 
 	if (s_payload)
 		oauth2_mem_free(s_payload);
+	if (key)
+		oauth2_mem_free(key);
 
 	oauth2_debug(log, "leave: %d (status_code=%d)", rc,
 		     status_code ? (int)*status_code : 0);

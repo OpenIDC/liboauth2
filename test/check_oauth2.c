@@ -1510,6 +1510,102 @@ START_TEST(test_oauth2_verify_token_plain)
 }
 END_TEST
 
+/*
+ * A cached verification result belongs to the verifier that produced it.
+ * All verifiers below use the default cache, as verifiers do unless
+ * "verify.cache" says otherwise: once the first one has accepted (and
+ * cached) the token, the ones that would reject it themselves - a required
+ * audience the token does not carry, a different key - must still do so,
+ * instead of finding the first one's result under the token.
+ */
+START_TEST(test_oauth2_verify_cache_bound_to_verifier)
+{
+	bool rc = false;
+	oauth2_cfg_token_verify_t *accepts = NULL, *same = NULL, *clone = NULL;
+	oauth2_cfg_token_verify_t *other_aud = NULL, *other_key = NULL;
+	oauth2_cfg_token_verify_t *chain = NULL;
+	// no "aud" claim, HS256 over the secret below
+	char *jwt = "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9."
+		    "eyJzdWIiOiIxMjM0NTY3ODkwIiwibmFtZSI6IkpvaG4gRG9lIn0."
+		    "MN8eUaRUnYf0z3kU0xC_a8_b7jj7OVpoNAwmgu2KXJ8";
+	char *secret = "0123456789abcdef0123456789abcdef";
+	char *options = "kid=mykid&verify.exp=skip";
+	json_t *json_payload = NULL;
+	const char *rv = NULL;
+
+	rv = oauth2_cfg_token_verify_add_options(_log, &accepts, "plain",
+						 secret, options);
+	ck_assert_ptr_eq(rv, NULL);
+	rv = oauth2_cfg_token_verify_add_options(_log, &same, "plain", secret,
+						 options);
+	ck_assert_ptr_eq(rv, NULL);
+	rv = oauth2_cfg_token_verify_add_options(
+	    _log, &other_aud, "plain", secret,
+	    "kid=mykid&verify.exp=skip&aud=another-resource");
+	ck_assert_ptr_eq(rv, NULL);
+	rv = oauth2_cfg_token_verify_add_options(
+	    _log, &other_key, "plain", "ffffffffffffffffffffffffffffffff",
+	    options);
+	ck_assert_ptr_eq(rv, NULL);
+
+	// accepted, and cached from here on
+	rc = oauth2_token_verify(_log, NULL, accepts, jwt, &json_payload, NULL);
+	ck_assert_int_eq(rc, true);
+	json_decref(json_payload);
+	json_payload = NULL;
+
+	// a verifier that requires an audience the token does not have
+	rc = oauth2_token_verify(_log, NULL, other_aud, jwt, &json_payload,
+				 NULL);
+	ck_assert_int_eq(rc, false);
+	ck_assert_ptr_eq(json_payload, NULL);
+
+	// a verifier with a key that did not sign the token
+	rc = oauth2_token_verify(_log, NULL, other_key, jwt, &json_payload,
+				 NULL);
+	ck_assert_int_eq(rc, false);
+	ck_assert_ptr_eq(json_payload, NULL);
+
+	// in a chain, the rejecting verifier does not pick up the result of
+	// the accepting one either, but the chain as a whole accepts
+	rv = oauth2_cfg_token_verify_add_options(
+	    _log, &chain, "plain", "ffffffffffffffffffffffffffffffff", options);
+	ck_assert_ptr_eq(rv, NULL);
+	rv = oauth2_cfg_token_verify_add_options(_log, &chain, "plain", secret,
+						 options);
+	ck_assert_ptr_eq(rv, NULL);
+	rc = oauth2_token_verify(_log, NULL, chain, jwt, &json_payload, NULL);
+	ck_assert_int_eq(rc, true);
+	json_decref(json_payload);
+	json_payload = NULL;
+
+	// the same configuration is the same verifier, as is a clone of it,
+	// which is what a merged per-directory configuration holds
+	rc = oauth2_token_verify(_log, NULL, same, jwt, &json_payload, NULL);
+	ck_assert_int_eq(rc, true);
+	json_decref(json_payload);
+	json_payload = NULL;
+
+	clone = oauth2_cfg_token_verify_clone(_log, other_aud);
+	rc = oauth2_token_verify(_log, NULL, clone, jwt, &json_payload, NULL);
+	ck_assert_int_eq(rc, false);
+	ck_assert_ptr_eq(json_payload, NULL);
+
+	oauth2_cfg_token_verify_free(_log, clone);
+	clone = oauth2_cfg_token_verify_clone(_log, accepts);
+	rc = oauth2_token_verify(_log, NULL, clone, jwt, &json_payload, NULL);
+	ck_assert_int_eq(rc, true);
+	json_decref(json_payload);
+
+	oauth2_cfg_token_verify_free(_log, clone);
+	oauth2_cfg_token_verify_free(_log, chain);
+	oauth2_cfg_token_verify_free(_log, other_key);
+	oauth2_cfg_token_verify_free(_log, other_aud);
+	oauth2_cfg_token_verify_free(_log, same);
+	oauth2_cfg_token_verify_free(_log, accepts);
+}
+END_TEST
+
 START_TEST(test_oauth2_verify_token_base64)
 {
 	bool rc = false;
@@ -1879,6 +1975,7 @@ Suite *oauth2_check_oauth2_suite()
 	tcase_add_test(c, test_oauth2_verify_token_introspection);
 	tcase_add_test(c, test_oauth2_verify_token_status_code);
 	tcase_add_test(c, test_oauth2_verify_token_plain);
+	tcase_add_test(c, test_oauth2_verify_cache_bound_to_verifier);
 	tcase_add_test(c, test_oauth2_verify_token_base64);
 	tcase_add_test(c, test_oauth2_verify_token_base64url);
 	tcase_add_test(c, test_oauth2_verify_token_hex);
