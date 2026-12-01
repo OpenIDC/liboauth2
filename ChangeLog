@@ -7,6 +7,7 @@
   the cache key now includes a digest of the verifier's type, value and
   options, so that verifiers only share a result when they are configured
   identically (GHSA-7x8v-4x57-72gj)
+- release 2.4.1
 
 09/11/2026
 - doc: document every remaining public API member: briefs for the constants,
