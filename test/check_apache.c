@@ -23,6 +23,8 @@
 #include "oauth2/apache.h"
 #include "oauth2/mem.h"
 
+#include <http_core.h>
+
 #include "check_liboauth2.h"
 
 #include <check.h>
@@ -345,6 +347,85 @@ START_TEST(test_apache_http_response_set)
 }
 END_TEST
 
+/*
+ * post_config, without the oauth2_init() of the fixture above: the hook
+ * calls it itself and the parent cleanup it registers calls
+ * oauth2_shutdown(), as in a server
+ */
+
+static module check_apache_module;
+static int check_apache_parent_cleanups = 0;
+
+static void check_apache_log_none(oauth2_log_sink_t *sink, const char *filename,
+				  unsigned long line, const char *function,
+				  oauth2_log_level_t level, const char *msg)
+{
+}
+
+static apr_status_t check_apache_parent_cleanup(void *data)
+{
+	check_apache_parent_cleanups++;
+	return oauth2_apache_parent_cleanup(data, &check_apache_module,
+					    "check_apache");
+}
+
+static void setup_post_config(void)
+{
+	apr_initialize();
+	apr_pool_create(&pool, NULL);
+	request = setup_request(pool);
+	request->server->module_config = apr_pcalloc(pool, sizeof(void *));
+	ap_set_module_config(request->server->module_config,
+			     &check_apache_module,
+			     oauth2_apache_cfg_srv_create(
+				 pool, request->server, check_apache_log_none));
+	check_apache_parent_cleanups = 0;
+}
+
+static void teardown_post_config(void)
+{
+	oauth2_check_apache_main_state_set(AP_SQ_MS_RUN_MPM);
+	apr_pool_destroy(pool);
+	apr_terminate();
+}
+
+static int check_apache_post_config(int main_state)
+{
+	apr_pool_t *pconf = NULL;
+	int rc = OK;
+
+	apr_pool_create(&pconf, pool);
+	oauth2_check_apache_main_state_set(main_state);
+	rc = oauth2_apache_post_config(
+	    pconf, pool, pool, request->server, &check_apache_module,
+	    "check_apache", check_apache_parent_cleanup, apr_pool_cleanup_null);
+	// runs the parent cleanup, if the hook registered it
+	apr_pool_destroy(pconf);
+	return rc;
+}
+
+// a module that the server did not have when it started, loaded by a
+// (graceful) restart: httpd runs the hook once on a restart, so its first
+// call has to initialize
+START_TEST(test_apache_post_config_loaded_by_restart)
+{
+	ck_assert_int_eq(check_apache_post_config(AP_SQ_MS_CREATE_CONFIG), OK);
+	ck_assert_int_eq(check_apache_parent_cleanups, 1);
+}
+END_TEST
+
+// the pass at startup that only checks the configuration is skipped, the
+// real one is not
+START_TEST(test_apache_post_config_skips_pre_config)
+{
+	ck_assert_int_eq(check_apache_post_config(AP_SQ_MS_CREATE_PRE_CONFIG),
+			 OK);
+	ck_assert_int_eq(check_apache_parent_cleanups, 0);
+	ck_assert_int_eq(check_apache_post_config(AP_SQ_MS_CREATE_CONFIG), OK);
+	ck_assert_int_eq(check_apache_parent_cleanups, 1);
+}
+END_TEST
+
 Suite *oauth2_check_apache_suite()
 {
 	Suite *s = suite_create("apache");
@@ -360,6 +441,12 @@ Suite *oauth2_check_apache_suite()
 	tcase_add_test(c, test_apache_target_pass);
 	tcase_add_test(c, test_apache_http_response_set);
 
+	suite_add_tcase(s, c);
+
+	c = tcase_create("post_config");
+	tcase_add_checked_fixture(c, setup_post_config, teardown_post_config);
+	tcase_add_test(c, test_apache_post_config_loaded_by_restart);
+	tcase_add_test(c, test_apache_post_config_skips_pre_config);
 	suite_add_tcase(s, c);
 
 	return s;

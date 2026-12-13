@@ -203,18 +203,15 @@ int oauth2_apache_post_config(apr_pool_t *pool, apr_pool_t *p1, apr_pool_t *p2,
 			      apr_status_t (*parent_cleanup)(void *),
 			      apr_status_t (*child_cleanup)(void *))
 {
-	void *data = NULL;
 	oauth2_log_t *p = NULL;
 	oauth2_apache_cfg_srv_t *cfg = NULL;
 	server_rec *sp = NULL;
 
-	apr_pool_userdata_get(&data, package_name_version, s->process->pool);
-
-	if (data == NULL) {
-		apr_pool_userdata_set((const void *)1, package_name_version,
-				      apr_pool_cleanup_null, s->process->pool);
+	// at startup httpd runs this hook twice and the first pass only checks
+	// the configuration: skip that one; a restart runs it once, and that is
+	// the first call for a module that the restart loaded or upgraded
+	if (ap_state_query(AP_SQ_MAIN_STATE) == AP_SQ_MS_CREATE_PRE_CONFIG)
 		goto end;
-	}
 
 	p = oauth2_init(OAUTH2_LOG_INFO, NULL);
 	oauth2_log_free(p);

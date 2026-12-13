@@ -1,3 +1,12 @@
+12/13/2026
+- apache: initialize when a module is loaded or upgraded by a restart of a
+  server that is running (apachectl graceful or restart): the post_config
+  hook skipped its first call for a module name and version as the pass at
+  startup that only checks the configuration, which a restart does not have,
+  so that nothing that the hook does was done until the next restart; skip
+  that pass by what ap_state_query() reports instead; see
+  OpenIDC/mod_auth_openidc#1404
+
 12/01/2026
 - security: bind a cached token verification result to the verifier that
   produced it; the result cache was keyed on the token alone and only "exp"

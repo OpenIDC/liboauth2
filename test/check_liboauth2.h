@@ -87,6 +87,8 @@ Suite *oauth2_check_jq_suite();
 #endif
 #ifdef HAVE_APACHE
 Suite *oauth2_check_apache_suite();
+// the state that the ap_state_query stub reports for AP_SQ_MAIN_STATE
+void oauth2_check_apache_main_state_set(int state);
 #endif
 #ifdef HAVE_NGINX
 Suite *oauth2_check_nginx_suite();

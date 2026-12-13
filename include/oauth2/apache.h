@@ -245,10 +245,10 @@ apr_status_t oauth2_apache_parent_cleanup(void *data, module *m,
 /**
  * @brief The post_config hook implementation shared by all modules.
  *
- * Does nothing on httpd's first, configuration-checking pass through
- * post_config, which it detects through a marker it leaves in the
- * process pool's userdata under @p package_name_version. On the
- * second pass it initializes the library with oauth2_init() (OpenSSL
+ * Does nothing in the pass at startup that only checks the
+ * configuration, i.e. when ap_state_query(AP_SQ_MAIN_STATE) reports
+ * AP_SQ_MS_CREATE_PRE_CONFIG; a restart has no such pass. Otherwise
+ * it initializes the library with oauth2_init() (OpenSSL
  * and libcurl), sets the level of every virtual host's server log
  * sink to the LogLevel that is only known by now, registers
  * @p parent_cleanup and @p child_cleanup as the plain and the child

@@ -3,6 +3,8 @@
 #include <apr_strings.h>
 #include <oauth2/apache.h>
 
+#include <http_core.h>
+
 static char *substring_conf(apr_pool_t *p, const char *start, int len,
 			    char quote)
 {
@@ -118,6 +120,23 @@ AP_DECLARE(void)
 ap_log_error_(const char *file, int line, int module_index, int level,
 	      apr_status_t status, const server_rec *s, const char *fmt, ...)
 {
+}
+
+// what ap_state_query reports as the state of the server: one that serves
+// requests, unless a test sets the pass of the configuration that
+// post_config runs in
+static int _oauth2_check_apache_main_state = AP_SQ_MS_RUN_MPM;
+
+void oauth2_check_apache_main_state_set(int state)
+{
+	_oauth2_check_apache_main_state = state;
+}
+
+AP_DECLARE(int) ap_state_query(int query_code)
+{
+	return (query_code == AP_SQ_MAIN_STATE)
+		   ? _oauth2_check_apache_main_state
+		   : AP_SQ_NOT_SUPPORTED;
 }
 
 // oauth2_apache_post_config may resolve a file against ServerRoot; there is
