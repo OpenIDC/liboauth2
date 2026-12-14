@@ -1,3 +1,6 @@
+12/14/2026
+- release 2.4.2
+
 12/13/2026
 - apache: initialize when a module is loaded or upgraded by a restart of a
   server that is running (apachectl graceful or restart): the post_config
